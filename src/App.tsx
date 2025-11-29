@@ -1,73 +1,81 @@
 import { useEffect, useState } from 'react';
-import { createNewCard } from './utils/sm2';
-import { getCards, addCardToStorage, clearStorage } from './utils/storage';
-import type { Card } from './types';
+import { createNewCard, practice } from './utils/sm2';
+import { getCards, addCardToStorage, updateCardInStorage } from './utils/storage';
+import type { Card, ReviewGrade } from './types';
+
+// Import các màn hình
+import Dashboard from './components/Dashboard';
+import AddCard from './components/AddCard';
+import ReviewSession from './components/ReviewSession';
+
+// Định nghĩa các trạng thái màn hình để điều hướng
+type Screen = 'dashboard' | 'add' | 'review';
 
 function App() {
   const [cards, setCards] = useState<Card[]>([]);
+  const [currentScreen, setCurrentScreen] = useState<Screen>('dashboard');
 
-  // Hàm load dữ liệu từ LocalStorage lên giao diện
-  const loadData = () => {
-    const data = getCards();
-    setCards(data);
-  };
-
+  // Load dữ liệu khi mở app
   useEffect(() => {
-    loadData();
+    setCards(getCards());
   }, []);
 
-  const handleCreateTestCard = () => {
-    // 1. Tạo thẻ
-    const newCard = createNewCard("Quả táo tiếng Anh là gì?", "Apple");
-    // 2. Lưu vào Storage
-    addCardToStorage(newCard);
-    // 3. Load lại để thấy kết quả
-    loadData();
+  // Hàm chuyển màn hình & reload data để đảm bảo dữ liệu luôn mới nhất
+  const navigateTo = (screen: Screen) => {
+    setCurrentScreen(screen);
+    setCards(getCards());
   };
 
-  const handleReset = () => {
-    clearStorage();
-    loadData();
+  // Xử lý logic khi người dùng bấm Lưu thẻ mới
+  const handleSaveCard = (front: string, back: string) => {
+    const newCard = createNewCard(front, back);
+    addCardToStorage(newCard);
+    // Lưu xong không cần làm gì thêm ở đây, việc chuyển trang sẽ do AddCard component gọi onBack
+  };
+
+  // Xử lý logic khi người dùng học xong 1 thẻ (đánh giá Quên/Khó/Dễ...)
+  const handleReviewCard = (card: Card, grade: ReviewGrade) => {
+    // 1. Tính toán lại ngày ôn mới bằng thuật toán SM-2
+    const updatedCard = practice(card, grade);
+
+    // 2. Lưu thẻ đã cập nhật xuống ổ cứng (LocalStorage)
+    updateCardInStorage(updatedCard);
+
+    // 3. (Tùy chọn) Có thể cập nhật state cards ngay tại đây nếu muốn UI phản hồi tức thì
+    // nhưng vì ReviewSession đang dùng danh sách dueCards riêng nên không ảnh hưởng.
   };
 
   return (
-    <div className="min-h-screen bg-gray-100 p-8 flex flex-col items-center gap-6">
-      <h1 className="text-3xl font-bold text-blue-600">Memory App - Test Storage</h1>
+    // Khung bao ngoài mô phỏng giao diện điện thoại (Mobile First)
+    <div className="min-h-screen bg-gray-100 flex items-center justify-center font-sans text-gray-900">
+      <div className="w-full max-w-md h-[100dvh] bg-white sm:h-[800px] sm:rounded-3xl sm:shadow-2xl overflow-hidden relative flex flex-col">
 
-      <div className="flex gap-4">
-        <button
-          onClick={handleCreateTestCard}
-          className="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded shadow transition"
-        >
-          + Thêm thẻ mẫu
-        </button>
+        {/* Điều hướng hiển thị màn hình dựa trên state currentScreen */}
 
-        <button
-          onClick={handleReset}
-          className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded shadow transition"
-        >
-          Xóa hết dữ liệu
-        </button>
-      </div>
-
-      <div className="w-full max-w-md bg-white p-4 rounded-lg shadow">
-        <h2 className="text-xl font-semibold mb-4 border-b pb-2">Danh sách thẻ ({cards.length})</h2>
-
-        {cards.length === 0 ? (
-          <p className="text-gray-500 text-center italic">Chưa có thẻ nào. Hãy bấm thêm thẻ!</p>
-        ) : (
-          <ul className="space-y-3">
-            {cards.map((card) => (
-              <li key={card.id} className="p-3 bg-blue-50 rounded border border-blue-100">
-                <div className="font-bold text-gray-800">Hỏi: {card.front}</div>
-                <div className="text-gray-600">Đáp: {card.back}</div>
-                <div className="text-xs text-gray-400 mt-1">
-                  ID: {card.id.slice(0, 8)}... | Due: {new Date(card.dueDate).toLocaleDateString()}
-                </div>
-              </li>
-            ))}
-          </ul>
+        {currentScreen === 'dashboard' && (
+          <Dashboard
+            cards={cards}
+            onStartReview={() => navigateTo('review')}
+            onGoToAdd={() => navigateTo('add')}
+          />
         )}
+
+        {currentScreen === 'add' && (
+          <AddCard
+            onSave={handleSaveCard}
+            onBack={() => navigateTo('dashboard')}
+          />
+        )}
+
+        {currentScreen === 'review' && (
+          <ReviewSession
+            // Chỉ đưa vào những thẻ ĐẾN HẠN (dueDate <= thời điểm hiện tại)
+            dueCards={cards.filter(c => c.dueDate <= Date.now())}
+            onReviewCard={handleReviewCard}
+            onFinish={() => navigateTo('dashboard')}
+          />
+        )}
+
       </div>
     </div>
   );
